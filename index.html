@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sciences — Bibliothèque Virtuelle</title>
+  <link rel="stylesheet" href="style.css">
+  <!-- Client officiel Supabase -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body>
+
+  <!-- En-tête principal -->
+  <header class="main-header">
+    <div class="header-top-bar">
+      <div id="user-badge" class="user-badge" style="display:none;">
+        <span id="user-display-name"></span>
+        <span id="user-role-tag" class="role-tag"></span>
+        <button class="btn-logout" onclick="logoutUser()">Déconnexion</button>
+      </div>
+    </div>
+    <h1>SCIENCES</h1>
+    <p class="quote">« Dans la vie, rien n’est à craindre, tout est à comprendre. » — Marie Curie</p>
+  </header>
+
+  <!-- ÉCRAN DE CONNEXION / INSCRIPTION ÉCOLE -->
+  <div id="auth-screen" class="container">
+    <div class="custom-form-card" style="margin-top: 20px;">
+      <div class="auth-tabs">
+        <button id="tab-login" class="auth-tab active" onclick="switchAuthTab('login')">Connexion</button>
+        <button id="tab-register" class="auth-tab" onclick="switchAuthTab('register')">Première visite (Inscription)</button>
+      </div>
+
+      <form id="auth-form" onsubmit="handleAuthSubmit(event)">
+        <div id="register-fields" style="display:none;">
+          <div class="form-group">
+            <label>Prénom et Nom</label>
+            <input type="text" id="auth-fullname" placeholder="ex: Camille Dupont">
+          </div>
+          <div class="form-group">
+            <label>Classe</label>
+            <select id="auth-classe" class="form-select">
+              <option value="1A">1A</option><option value="1B">1B</option><option value="1C">1C</option><option value="1D">1D</option>
+              <option value="2A">2A</option><option value="2B">2B</option><option value="2C">2C</option><option value="2D">2D</option>
+              <option value="3A">3A</option><option value="3B">3B</option><option value="3C">3C</option><option value="3D">3D</option>
+              <option value="PROF">Enseignant(e)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label>Adresse e-mail de l'école</label>
+          <input type="email" id="auth-email" placeholder="prenom.nom@ecole.be" required>
+        </div>
+
+        <div class="form-group">
+          <label>Mot de passe (minimum 6 caractères)</label>
+          <input type="password" id="auth-password" placeholder="••••••••" minlength="6" required>
+        </div>
+
+        <p id="auth-error-msg" class="error-text" style="display:none;"></p>
+
+        <button type="submit" id="auth-submit-btn" class="btn-round btn-add" style="width:100%; justify-content:center; margin-top:10px;">
+          Se connecter
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- APPLICATION PRINCIPALE (Visible une fois connecté) -->
+  <div id="app-screen" style="display:none;">
+    
+    <!-- Navigation 1ère, 2ème, 3ème + Onglet Suivi Prof -->
+    <div class="top-navbar">
+      <div class="nav-year-tab active" id="tab-year-1" onclick="switchYear('1')">1ère</div>
+      <div class="nav-year-tab" id="tab-year-2" onclick="switchYear('2')">2ème</div>
+      <div class="nav-year-tab" id="tab-year-3" onclick="switchYear('3')">3ème</div>
+      <div class="nav-year-tab prof-only" id="tab-suivi" onclick="openSuiviView()" style="display:none; background: rgba(0,0,0,0.18);">📊 Suivi Élèves</div>
+    </div>
+
+    <div class="container">
+
+      <!-- VUE : CHAPITRES ET ACTIVITÉS -->
+      <div id="view-activites" class="section active">
+        <div class="search-filter-section">
+          <div class="search-bar-wrapper">
+            <svg class="search-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+              <circle cx="11" cy="11" r="8"></circle>
+              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+            </svg>
+            <input type="text" id="search-input" placeholder="Chercher un chapitre, une notion, un laboratoire..." oninput="renderChapitres()">
+          </div>
+        </div>
+
+        <div class="action-bar">
+          <div id="sub-header-info" style="font-size:0.9em; color: var(--text-muted); font-weight: 500;"></div>
+          <div class="btn-group">
+            <button class="btn-round btn-back" id="btn-toggle-all" onclick="toggleAllAccordions()">Tout déplier</button>
+            <button class="btn-round btn-secondary prof-only" style="display:none;" onclick="openFormMatiere()">+ Chapitre</button>
+          </div>
+        </div>
+
+        <div id="main-content-container"></div>
+      </div>
+
+      <!-- VUE : TABLEAU DE SUIVI DES ÉLÈVES (PROF UNIQUEMENT) -->
+      <div id="view-suivi" class="section">
+        <div class="action-bar">
+          <h2 style="margin:0; color: var(--color-nav-bg);">Suivi de la progression des élèves</h2>
+          <div class="btn-group">
+            <select id="filter-classe" class="form-select" style="width:auto; padding:8px 14px;" onchange="renderSuiviTable()">
+              <option value="ALL">Toutes les classes</option>
+              <option value="1A">1A</option><option value="1B">1B</option><option value="1C">1C</option><option value="1D">1D</option>
+              <option value="2A">2A</option><option value="2B">2B</option><option value="2C">2C</option><option value="2D">2D</option>
+              <option value="3A">3A</option><option value="3B">3B</option><option value="3C">3C</option><option value="3D">3D</option>
+            </select>
+            <button class="btn-round btn-add" onclick="exportSuiviCSV()">⬇ Exporter CSV (Excel)</button>
+            <button class="btn-round btn-back" onclick="switchYear(currentAnnee)">Retour aux cours</button>
+          </div>
+        </div>
+
+        <div class="suivi-table-wrapper">
+          <table class="suivi-table">
+            <thead>
+              <tr>
+                <th>Élève</th>
+                <th>Classe</th>
+                <th>E-mail</th>
+                <th>Activité / Laboratoire</th>
+                <th>Statut</th>
+                <th>Score</th>
+                <th>Essais</th>
+                <th>Dernière activité</th>
+              </tr>
+            </thead>
+            <tbody id="suivi-table-body"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- FORMULAIRE AJOUT / MODIFICATION CHAPITRE (PROF) -->
+      <div id="view-form-matiere" class="section">
+        <div class="custom-form-card">
+          <h3 id="form-mat-title" style="margin-top:0; color: var(--color-primary);">Nouveau Chapitre</h3>
+          <form onsubmit="saveChapitre(event)">
+            <input type="hidden" id="edit-chapitre-id">
+            <div class="form-group">
+              <label>Domaine / Discipline</label>
+              <select id="mat-domain" class="form-select" onchange="updateDomainColor()">
+                <option value="BIOLOGIE">🌿 BIOLOGIE</option>
+                <option value="PHYSIQUE">⚡ PHYSIQUE</option>
+                <option value="CHIMIE">🧪 CHIMIE</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label>Titre du chapitre</label>
+              <input type="text" id="mat-title" placeholder="ex: Les écosystèmes" required>
+            </div>
+            <div class="form-group">
+              <label>Couleur du badge</label>
+              <input type="color" id="mat-color" value="#528985" style="width:60px; height:38px; border:1px solid #CBD5E1; border-radius:8px; cursor:pointer;">
+            </div>
+            <div class="form-group">
+              <label>Description courte (optionnel)</label>
+              <input type="text" id="mat-desc" placeholder="ex: Module de sciences générales">
+            </div>
+            <div style="display:flex; gap:10px; margin-top:20px;">
+              <button type="button" class="btn-round btn-back" style="flex:1; justify-content:center;" onclick="nav('view-activites')">Annuler</button>
+              <button type="submit" class="btn-round btn-add" style="flex:1; justify-content:center;">Enregistrer</button>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <!-- FORMULAIRE AJOUT / MODIFICATION ACTIVITÉ (PROF) -->
+      <div id="view-form-activite" class="section">
+        <div class="custom-form-card">
+          <h3 id="form-act-title" style="margin-top:0; color: var(--color-primary);">Ajouter une ressource</h3>
+          <form onsubmit="saveActivite(event)">
+            <input type="hidden" id="edit-act-id">
+            <input type="hidden" id="act-chapitre-id">
+
+            <div class="form-group">
+              <label>Titre de l'activité</label>
+              <input type="text" id="act-title" placeholder="ex: Simulation Masse Volumique" required>
+            </div>
+
+            <div class="form-group">
+              <label>Rubrique</label>
+              <select id="act-rubrique" class="form-select">
+                <option value="Vidéos théoriques">Vidéos théoriques</option>
+                <option value="Applications">Applications</option>
+                <option value="Dépassement">Dépassement</option>
+                <option value="Synthèses">Synthèses</option>
+                <option value="Laboratoires">Laboratoires</option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label>Type de ressource</label>
+              <select id="act-type" class="form-select" onchange="updateUrlPlaceholder()">
+                <option value="lab_html">🧪 Animation / Laboratoire HTML (dossier labs/)</option>
+                <option value="video">🎬 Vidéo YouTube</option>
+                <option value="lien">🔗 Lien Web / Document Drive / PDF</option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label id="act-url-label">Chemin du fichier HTML (ex: labs/mon-labo.html)</label>
+              <input type="text" id="act-url" placeholder="labs/masse-volumique.html" required>
+            </div>
+
+            <div class="form-group">
+              <label>Consignes / Description (optionnel)</label>
+              <input type="text" id="act-desc" placeholder="ex: Réalisez les 3 mesures et validez votre score.">
+            </div>
+
+            <div style="display:flex; gap:10px; margin-top:20px;">
+              <button type="button" class="btn-round btn-back" style="flex:1; justify-content:center;" onclick="nav('view-activites')">Annuler</button>
+              <button type="submit" class="btn-round btn-add" style="flex:1; justify-content:center;">Enregistrer</button>
+            </div>
+          </form>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- MODALE LECTEUR DE LABORATOIRE PLEIN ÉCRAN -->
+  <div id="lab-modal" class="lab-modal-backdrop" style="display:none;">
+    <div class="lab-modal-window">
+      <div class="lab-modal-header">
+        <div style="display:flex; align-items:center; gap:12px;">
+          <strong id="lab-modal-title">Laboratoire virtuel</strong>
+          <span id="lab-save-indicator" class="save-badge">Progression synchronisée</span>
+        </div>
+        <div style="display:flex; gap:10px;">
+          <button class="btn-round btn-add btn-sm" onclick="markCurrentLabDone()">✓ Marquer comme terminé</button>
+          <button class="btn-round btn-danger btn-sm" onclick="closeLabModal()">Fermer ✕</button>
+        </div>
+      </div>
+      <iframe id="lab-modal-frame" class="lab-modal-iframe"></iframe>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
