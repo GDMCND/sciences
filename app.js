@@ -1,7 +1,7 @@
 // =========================================================
 // CONFIGURATION SUPABASE — À COMPLÉTER AVEC VOS CLÉS
 // =========================================================
-const SUPABASE_URL = "https://qwdlqwibkqbqcbufqjsl.supabase.co/rest/v1/";
+const SUPABASE_URL = "https://qwdlqwibkqbqcbufqjsl.supabase.co/rest/v1";
 const SUPABASE_ANON_KEY = "sb_publishable_mhPvBafqTJpRri-hv9XBDg_b5w24NWa";
 
 const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
