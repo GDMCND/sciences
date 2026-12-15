@@ -2,7 +2,7 @@
 // CONFIGURATION SUPABASE — À COMPLÉTER AVEC VOS CLÉS
 // =========================================================
 const SUPABASE_URL = "https://qwdlqwibkqbqcbufqjsl.supabase.co";
-const SUPABASE_ANON_KEY = "sb_publishable_mhPvBafqTJpRri-hv9XBDg_b5w24NWa";
+const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InF3ZGxxd2lia3FicWNidWZxanNsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTczNTEzMTEsImV4cCI6MjExMjkyNzMxMX0.JYiliwd2yr2wGVu7oHWCDvy5URGVCszxXVL39w2_6PU;
 
 const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
