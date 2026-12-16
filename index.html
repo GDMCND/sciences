@@ -1,248 +1,480 @@
-<!DOCTYPE html>
-<html lang="fr">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Sciences — Bibliothèque Virtuelle</title>
-  <link rel="stylesheet" href="style.css">
-  <!-- Client officiel Supabase -->
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-</head>
-<body>
+const SUPABASE_URL = "https://qwdlqwibkqbqcbufqjsl.supabase.co";
+const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InF3ZGxxd2lia3FicWNidWZxanNsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTczNTEzMTEsImV4cCI6MjExMjkyNzMxMX0.JYiliwd2yr2wGVu7oHWCDvy5URGVCszxXVL39w2_6PU";
+const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
-  <!-- En-tête principal -->
-  <header class="main-header">
-    <div class="header-top-bar">
-      <div id="user-badge" class="user-badge" style="display:none;">
-        <span id="user-display-name"></span>
-        <span id="user-role-tag" class="role-tag"></span>
-        <button class="btn-logout" onclick="logoutUser()">Déconnexion</button>
-      </div>
-    </div>
-    <h1>SCIENCES</h1>
-    <p class="quote">« Dans la vie, rien n’est à craindre, tout est à comprendre. » — Marie Curie</p>
-  </header>
+let currentUser = null;
+let userProfile = null;
+let authMode = 'login';
+let currentAnnee = '1';
+let allExpanded = false;
+let chapitresData = [];
+let activitesData = [];
+let progressionData = [];
+let suiviRowsData = [];
+let currentLabActiviteId = null;
 
-  <!-- ÉCRAN DE CONNEXION / INSCRIPTION ÉCOLE -->
-  <div id="auth-screen" class="container">
-    <div class="custom-form-card" style="margin-top: 20px;">
-      <div class="auth-tabs">
-        <button id="tab-login" class="auth-tab active" onclick="switchAuthTab('login')">Connexion</button>
-        <button id="tab-register" class="auth-tab" onclick="switchAuthTab('register')">Première visite (Inscription)</button>
-      </div>
+// --- AUTHENTIFICATION ---
+function switchAuthTab(mode) {
+  authMode = mode;
+  document.getElementById('tab-login').classList.toggle('active', mode === 'login');
+  document.getElementById('tab-register').classList.toggle('active', mode === 'register');
+  document.getElementById('register-fields').style.display = mode === 'register' ? 'block' : 'none';
+  document.getElementById('auth-submit-btn').textContent = mode === 'login' ? 'Se connecter' : 'Créer mon compte scolaire';
+  const errEl = document.getElementById('auth-error-msg');
+  errEl.style.display = 'none';
+  errEl.textContent = '';
+}
 
-      <form id="auth-form" onsubmit="handleAuthSubmit(event)">
-        <div id="register-fields" style="display:none;">
-          <div class="form-group">
-            <label>Prénom et Nom</label>
-            <input type="text" id="auth-fullname" placeholder="ex: Camille Dupont">
+async function handleAuthSubmit(event) {
+  event.preventDefault();
+  const email = document.getElementById('auth-email').value.trim();
+  const password = document.getElementById('auth-password').value;
+  const errEl = document.getElementById('auth-error-msg');
+  errEl.style.display = 'none';
+
+  if (authMode === 'register') {
+    const fullName = document.getElementById('auth-fullname').value.trim();
+    const classe = document.getElementById('auth-classe').value;
+    if (!fullName) {
+      errEl.textContent = "Veuillez indiquer votre prénom et votre nom.";
+      errEl.style.display = 'block';
+      return;
+    }
+    const { data, error } = await supabaseClient.auth.signUp({
+      email,
+      password,
+      options: { data: { full_name: fullName, classe } }
+    });
+    if (error) {
+      errEl.textContent = error.message;
+      errEl.style.display = 'block';
+      return;
+    }
+    if (data.user) {
+      await supabaseClient.from('profiles').upsert({
+        id: data.user.id,
+        email,
+        full_name: fullName,
+        classe,
+        role: 'eleve'
+      });
+      location.reload();
+    }
+  } else {
+    const { error } = await supabaseClient.auth.signInWithPassword({ email, password });
+    if (error) {
+      errEl.textContent = "Identifiants incorrects ou compte non confirmé.";
+      errEl.style.display = 'block';
+      return;
+    }
+    location.reload();
+  }
+}
+
+async function logoutUser() {
+  await supabaseClient.auth.signOut();
+  location.reload();
+}
+
+// --- INITIALISATION ---
+async function initApp() {
+  const { data: { session } } = await supabaseClient.auth.getSession();
+  if (!session) {
+    document.getElementById('auth-screen').style.display = 'block';
+    document.getElementById('app-screen').style.display = 'none';
+    return;
+  }
+
+  currentUser = session.user;
+  const { data: profile } = await supabaseClient
+    .from('profiles')
+    .select('*')
+    .eq('id', currentUser.id)
+    .single();
+
+  userProfile = profile || { full_name: currentUser.email, classe: '', role: 'eleve' };
+  const isProf = userProfile.role === 'prof';
+
+  document.getElementById('auth-screen').style.display = 'none';
+  document.getElementById('app-screen').style.display = 'block';
+
+  const badge = document.getElementById('user-badge');
+  badge.style.display = 'flex';
+  document.getElementById('user-display-name').textContent = `${userProfile.full_name} (${userProfile.classe || ''})`;
+  const roleTag = document.getElementById('user-role-tag');
+  roleTag.textContent = isProf ? 'PROFESSEUR' : 'ÉLÈVE';
+  roleTag.className = `role-tag ${isProf ? 'prof' : 'eleve'}`;
+
+  document.querySelectorAll('.prof-only').forEach(el => {
+    el.style.display = isProf ? 'inline-flex' : 'none';
+  });
+
+  await loadAllData();
+}
+
+async function loadAllData() {
+  const [chapRes, actRes, progRes] = await Promise.all([
+    supabaseClient.from('chapitres').select('*').order('created_at', { ascending: true }),
+    supabaseClient.from('activites').select('*').order('created_at', { ascending: true }),
+    supabaseClient.from('progression').select('*').eq('user_id', currentUser.id)
+  ]);
+
+  chapitresData = chapRes.data || [];
+  activitesData = actRes.data || [];
+  progressionData = progRes.data || [];
+  renderChapitres();
+}
+
+// --- NAVIGATION ---
+function nav(viewId) {
+  document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
+  document.getElementById(viewId).classList.add('active');
+}
+
+function switchYear(annee) {
+  currentAnnee = annee;
+  document.querySelectorAll('.nav-year-tab').forEach(t => t.classList.remove('active'));
+  const tab = document.getElementById(`tab-year-${annee}`);
+  if (tab) tab.classList.add('active');
+  nav('view-activites');
+  renderChapitres();
+}
+
+function toggleAllAccordions() {
+  allExpanded = !allExpanded;
+  document.getElementById('btn-toggle-all').textContent = allExpanded ? 'Tout replier' : 'Tout déplier';
+  document.querySelectorAll('.accordion-body').forEach(b => {
+    b.style.display = allExpanded ? 'block' : 'none';
+  });
+}
+
+// --- AFFICHAGE CHAPITRES & ACTIVITÉS ---
+function renderChapitres() {
+  const container = document.getElementById('main-content-container');
+  const query = (document.getElementById('search-input')?.value || '').toLowerCase().trim();
+  const isProf = userProfile?.role === 'prof';
+
+  const yearChapitres = chapitresData.filter(c => String(c.annee) === String(currentAnnee));
+  document.getElementById('sub-header-info').textContent = `${yearChapitres.length} chapitre(s) en ${currentAnnee}ère/ème année`;
+
+  if (yearChapitres.length === 0) {
+    container.innerHTML = `<p style="text-align:center; color:#64748B; padding:30px;">Aucun chapitre disponible pour cette année.</p>`;
+    return;
+  }
+
+  const rubriquesOrdre = ['Vidéos théoriques', 'Applications', 'Dépassement', 'Synthèses', 'Laboratoires'];
+
+  container.innerHTML = yearChapitres.map(chap => {
+    let acts = activitesData.filter(a => a.chapitre_id === chap.id);
+    if (query) {
+      const chapMatch = chap.titre.toLowerCase().includes(query) || (chap.domaine || '').toLowerCase().includes(query);
+      if (!chapMatch) {
+        acts = acts.filter(a => a.titre.toLowerCase().includes(query) || (a.description || '').toLowerCase().includes(query));
+        if (acts.length === 0) return '';
+      }
+    }
+
+    const rubriquesHtml = rubriquesOrdre.map(rub => {
+      const rubActs = acts.filter(a => a.rubrique === rub);
+      if (rubActs.length === 0) return '';
+      const itemsHtml = rubActs.map(act => {
+        const prog = progressionData.find(p => p.activite_id === act.id);
+        const doneBadge = prog?.statut === 'termine'
+          ? `<span style="background:#DCFCE7; color:#166534; padding:2px 8px; border-radius:12px; font-size:0.8em; font-weight:600;">✓ Terminé${prog.score != null ? ` (${prog.score}%)` : ''}</span>`
+          : '';
+        const profBtns = isProf
+          ? `<button class="btn-round btn-back btn-sm" onclick="editActivite('${act.id}')">✎</button>
+             <button class="btn-round btn-danger btn-sm" onclick="deleteActivite('${act.id}')">🗑</button>`
+          : '';
+        return `
+          <div class="activity-item" style="display:flex; justify-content:space-between; align-items:center; padding:10px 14px; border:1px solid #E2E8F0; border-radius:10px; margin-bottom:8px; background:#fff;">
+            <div>
+              <strong>${act.titre}</strong> ${doneBadge}
+              ${act.description ? `<div style="font-size:0.88em; color:#64748B;">${act.description}</div>` : ''}
+            </div>
+            <div style="display:flex; gap:6px; align-items:center;">
+              <button class="btn-round btn-add btn-sm" onclick="openActivite('${act.id}')">Ouvrir</button>
+              ${profBtns}
+            </div>
+          </div>`;
+      }).join('');
+
+      return `<h4 style="margin:14px 0 8px; color:#334155;">${rub}</h4>${itemsHtml}`;
+    }).join('');
+
+    const profChapBtns = isProf
+      ? `<button class="btn-round btn-add btn-sm" onclick="openFormActivite('${chap.id}')">+ Ressource</button>
+         <button class="btn-round btn-back btn-sm" onclick="editChapitre('${chap.id}')">✎</button>
+         <button class="btn-round btn-danger btn-sm" onclick="deleteChapitre('${chap.id}')">🗑</button>`
+      : '';
+
+    return `
+      <div class="chapitre-card" style="background:#fff; border-radius:14px; box-shadow:0 2px 8px rgba(0,0,0,0.05); margin-bottom:16px; overflow:hidden; border:1px solid #E2E8F0;">
+        <div style="display:flex; justify-content:space-between; align-items:center; padding:14px 18px; cursor:pointer; background:#F8FAFC;" onclick="toggleAccordion('${chap.id}')">
+          <div style="display:flex; align-items:center; gap:10px;">
+            <span style="background:${chap.couleur || '#528985'}; color:#fff; padding:4px 10px; border-radius:8px; font-size:0.78em; font-weight:700;">${chap.domaine || 'SCIENCES'}</span>
+            <div>
+              <strong style="font-size:1.05em;">${chap.titre}</strong>
+              ${chap.description ? `<div style="font-size:0.85em; color:#64748B;">${chap.description}</div>` : ''}
+            </div>
           </div>
-          <div class="form-group">
-            <label>Classe</label>
-            <select id="auth-classe" class="form-select">
-              <option value="1A">1A</option><option value="1B">1B</option><option value="1C">1C</option><option value="1D">1D</option>
-              <option value="2A">2A</option><option value="2B">2B</option><option value="2C">2C</option><option value="2D">2D</option>
-              <option value="3A">3A</option><option value="3B">3B</option><option value="3C">3C</option><option value="3D">3D</option>
-              <option value="PROF">Enseignant(e)</option>
-            </select>
+          <div style="display:flex; gap:6px;" onclick="event.stopPropagation()">
+            ${profChapBtns}
           </div>
         </div>
-
-        <div class="form-group">
-          <label>Adresse e-mail de l'école</label>
-          <input type="email" id="auth-email" placeholder="prenom.nom@ecole.be" required>
+        <div id="acc-${chap.id}" class="accordion-body" style="display:${allExpanded || query ? 'block' : 'none'}; padding:16px 18px; border-top:1px solid #E2E8F0;">
+          ${rubriquesHtml || '<p style="color:#94A3B8; margin:0;">Aucune ressource dans ce chapitre.</p>'}
         </div>
+      </div>`;
+  }).join('');
+}
 
-        <div class="form-group">
-          <label>Mot de passe (minimum 6 caractères)</label>
-          <input type="password" id="auth-password" placeholder="••••••••" minlength="6" required>
-        </div>
+function toggleAccordion(chapId) {
+  const el = document.getElementById(`acc-${chapId}`);
+  if (el) el.style.display = el.style.display === 'none' ? 'block' : 'none';
+}
 
-        <p id="auth-error-msg" class="error-text" style="display:none;"></p>
+// --- OUVERTURE RESSOURCES & LABOS ---
+async function openActivite(actId) {
+  const act = activitesData.find(a => a.id === actId);
+  if (!act) return;
 
-        <button type="submit" id="auth-submit-btn" class="btn-round btn-add" style="width:100%; justify-content:center; margin-top:10px;">
-          Se connecter
-        </button>
-      </form>
-    </div>
-  </div>
+  await recordProgression(actId, 'en_cours', null);
 
-  <!-- APPLICATION PRINCIPALE (Visible une fois connecté) -->
-  <div id="app-screen" style="display:none;">
-    
-    <!-- Navigation 1ère, 2ème, 3ème + Onglet Suivi Prof -->
-    <div class="top-navbar">
-      <div class="nav-year-tab active" id="tab-year-1" onclick="switchYear('1')">1ère</div>
-      <div class="nav-year-tab" id="tab-year-2" onclick="switchYear('2')">2ème</div>
-      <div class="nav-year-tab" id="tab-year-3" onclick="switchYear('3')">3ème</div>
-      <div class="nav-year-tab prof-only" id="tab-suivi" onclick="openSuiviView()" style="display:none; background: rgba(0,0,0,0.18);">📊 Suivi Élèves</div>
-    </div>
+  if (act.type === 'lab_html') {
+    currentLabActiviteId = act.id;
+    document.getElementById('lab-modal-title').textContent = act.titre;
+    document.getElementById('lab-modal-frame').src = act.url;
+    document.getElementById('lab-modal').style.display = 'flex';
+  } else {
+    window.open(act.url, '_blank');
+  }
+}
 
-    <div class="container">
+function closeLabModal() {
+  document.getElementById('lab-modal').style.display = 'none';
+  document.getElementById('lab-modal-frame').src = '';
+  currentLabActiviteId = null;
+}
 
-      <!-- VUE : CHAPITRES ET ACTIVITÉS -->
-      <div id="view-activites" class="section active">
-        <div class="search-filter-section">
-          <div class="search-bar-wrapper">
-            <svg class="search-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-              <circle cx="11" cy="11" r="8"></circle>
-              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-            </svg>
-            <input type="text" id="search-input" placeholder="Chercher un chapitre, une notion, un laboratoire..." oninput="renderChapitres()">
-          </div>
-        </div>
+async function markCurrentLabDone() {
+  if (!currentLabActiviteId) return;
+  await recordProgression(currentLabActiviteId, 'termine', 100);
+  closeLabModal();
+  await loadAllData();
+}
 
-        <div class="action-bar">
-          <div id="sub-header-info" style="font-size:0.9em; color: var(--text-muted); font-weight: 500;"></div>
-          <div class="btn-group">
-            <button class="btn-round btn-back" id="btn-toggle-all" onclick="toggleAllAccordions()">Tout déplier</button>
-            <button class="btn-round btn-secondary prof-only" style="display:none;" onclick="openFormMatiere()">+ Chapitre</button>
-          </div>
-        </div>
+async function recordProgression(activiteId, statut, score) {
+  const existing = progressionData.find(p => p.activite_id === activiteId);
+  const essais = (existing?.essais || 0) + 1;
+  const payload = {
+    user_id: currentUser.id,
+    activite_id: activiteId,
+    statut: existing?.statut === 'termine' ? 'termine' : statut,
+    score: score !== null ? score : (existing?.score ?? null),
+    essais,
+    updated_at: new Date().toISOString()
+  };
 
-        <div id="main-content-container"></div>
-      </div>
+  if (existing) {
+    await supabaseClient.from('progression').update(payload).eq('id', existing.id);
+  } else {
+    await supabaseClient.from('progression').insert(payload);
+  }
+}
 
-      <!-- VUE : TABLEAU DE SUIVI DES ÉLÈVES (PROF UNIQUEMENT) -->
-      <div id="view-suivi" class="section">
-        <div class="action-bar">
-          <h2 style="margin:0; color: var(--color-nav-bg);">Suivi de la progression des élèves</h2>
-          <div class="btn-group">
-            <select id="filter-classe" class="form-select" style="width:auto; padding:8px 14px;" onchange="renderSuiviTable()">
-              <option value="ALL">Toutes les classes</option>
-              <option value="1A">1A</option><option value="1B">1B</option><option value="1C">1C</option><option value="1D">1D</option>
-              <option value="2A">2A</option><option value="2B">2B</option><option value="2C">2C</option><option value="2D">2D</option>
-              <option value="3A">3A</option><option value="3B">3B</option><option value="3C">3C</option><option value="3D">3D</option>
-            </select>
-            <button class="btn-round btn-add" onclick="exportSuiviCSV()">⬇ Exporter CSV (Excel)</button>
-            <button class="btn-round btn-back" onclick="switchYear(currentAnnee)">Retour aux cours</button>
-          </div>
-        </div>
+// --- GESTION CHAPITRES (PROF) ---
+function updateDomainColor() {
+  const domain = document.getElementById('mat-domain').value;
+  const colors = { BIOLOGIE: '#528985', PHYSIQUE: '#3B82F6', CHIMIE: '#8B5CF6' };
+  document.getElementById('mat-color').value = colors[domain] || '#528985';
+}
 
-        <div class="suivi-table-wrapper">
-          <table class="suivi-table">
-            <thead>
-              <tr>
-                <th>Élève</th>
-                <th>Classe</th>
-                <th>E-mail</th>
-                <th>Activité / Laboratoire</th>
-                <th>Statut</th>
-                <th>Score</th>
-                <th>Essais</th>
-                <th>Dernière activité</th>
-              </tr>
-            </thead>
-            <tbody id="suivi-table-body"></tbody>
-          </table>
-        </div>
-      </div>
+function openFormMatiere() {
+  document.getElementById('edit-chapitre-id').value = '';
+  document.getElementById('form-mat-title').textContent = 'Nouveau Chapitre';
+  document.getElementById('mat-title').value = '';
+  document.getElementById('mat-desc').value = '';
+  updateDomainColor();
+  nav('view-form-matiere');
+}
 
-      <!-- FORMULAIRE AJOUT / MODIFICATION CHAPITRE (PROF) -->
-      <div id="view-form-matiere" class="section">
-        <div class="custom-form-card">
-          <h3 id="form-mat-title" style="margin-top:0; color: var(--color-primary);">Nouveau Chapitre</h3>
-          <form onsubmit="saveChapitre(event)">
-            <input type="hidden" id="edit-chapitre-id">
-            <div class="form-group">
-              <label>Domaine / Discipline</label>
-              <select id="mat-domain" class="form-select" onchange="updateDomainColor()">
-                <option value="BIOLOGIE">🌿 BIOLOGIE</option>
-                <option value="PHYSIQUE">⚡ PHYSIQUE</option>
-                <option value="CHIMIE">🧪 CHIMIE</option>
-              </select>
-            </div>
-            <div class="form-group">
-              <label>Titre du chapitre</label>
-              <input type="text" id="mat-title" placeholder="ex: Les écosystèmes" required>
-            </div>
-            <div class="form-group">
-              <label>Couleur du badge</label>
-              <input type="color" id="mat-color" value="#528985" style="width:60px; height:38px; border:1px solid #CBD5E1; border-radius:8px; cursor:pointer;">
-            </div>
-            <div class="form-group">
-              <label>Description courte (optionnel)</label>
-              <input type="text" id="mat-desc" placeholder="ex: Module de sciences générales">
-            </div>
-            <div style="display:flex; gap:10px; margin-top:20px;">
-              <button type="button" class="btn-round btn-back" style="flex:1; justify-content:center;" onclick="nav('view-activites')">Annuler</button>
-              <button type="submit" class="btn-round btn-add" style="flex:1; justify-content:center;">Enregistrer</button>
-            </div>
-          </form>
-        </div>
-      </div>
+function editChapitre(id) {
+  const chap = chapitresData.find(c => c.id === id);
+  if (!chap) return;
+  document.getElementById('edit-chapitre-id').value = chap.id;
+  document.getElementById('form-mat-title').textContent = 'Modifier le Chapitre';
+  document.getElementById('mat-domain').value = chap.domaine || 'BIOLOGIE';
+  document.getElementById('mat-title').value = chap.titre;
+  document.getElementById('mat-color').value = chap.couleur || '#528985';
+  document.getElementById('mat-desc').value = chap.description || '';
+  nav('view-form-matiere');
+}
 
-      <!-- FORMULAIRE AJOUT / MODIFICATION ACTIVITÉ (PROF) -->
-      <div id="view-form-activite" class="section">
-        <div class="custom-form-card">
-          <h3 id="form-act-title" style="margin-top:0; color: var(--color-primary);">Ajouter une ressource</h3>
-          <form onsubmit="saveActivite(event)">
-            <input type="hidden" id="edit-act-id">
-            <input type="hidden" id="act-chapitre-id">
+async function saveChapitre(event) {
+  event.preventDefault();
+  const id = document.getElementById('edit-chapitre-id').value;
+  const payload = {
+    annee: currentAnnee,
+    domaine: document.getElementById('mat-domain').value,
+    titre: document.getElementById('mat-title').value.trim(),
+    couleur: document.getElementById('mat-color').value,
+    description: document.getElementById('mat-desc').value.trim()
+  };
+  if (id) {
+    await supabaseClient.from('chapitres').update(payload).eq('id', id);
+  } else {
+    await supabaseClient.from('chapitres').insert(payload);
+  }
+  nav('view-activites');
+  await loadAllData();
+}
 
-            <div class="form-group">
-              <label>Titre de l'activité</label>
-              <input type="text" id="act-title" placeholder="ex: Simulation Masse Volumique" required>
-            </div>
+async function deleteChapitre(id) {
+  if (!confirm("Supprimer ce chapitre et toutes ses activités ?")) return;
+  await supabaseClient.from('chapitres').delete().eq('id', id);
+  await loadAllData();
+}
 
-            <div class="form-group">
-              <label>Rubrique</label>
-              <select id="act-rubrique" class="form-select">
-                <option value="Vidéos théoriques">Vidéos théoriques</option>
-                <option value="Applications">Applications</option>
-                <option value="Dépassement">Dépassement</option>
-                <option value="Synthèses">Synthèses</option>
-                <option value="Laboratoires">Laboratoires</option>
-              </select>
-            </div>
+// --- GESTION ACTIVITÉS (PROF) ---
+function updateUrlPlaceholder() {
+  const type = document.getElementById('act-type').value;
+  const label = document.getElementById('act-url-label');
+  const input = document.getElementById('act-url');
+  if (type === 'lab_html') {
+    label.textContent = "Chemin du fichier HTML (ex: labs/mon-labo.html)";
+    input.placeholder = "labs/masse-volumique.html";
+  } else if (type === 'video') {
+    label.textContent = "Lien de la vidéo YouTube";
+    input.placeholder = "https://www.youtube.com/watch?v=...";
+  } else {
+    label.textContent = "Lien Web / Document Drive / PDF";
+    input.placeholder = "https://...";
+  }
+}
 
-            <div class="form-group">
-              <label>Type de ressource</label>
-              <select id="act-type" class="form-select" onchange="updateUrlPlaceholder()">
-                <option value="lab_html">🧪 Animation / Laboratoire HTML (dossier labs/)</option>
-                <option value="video">🎬 Vidéo YouTube</option>
-                <option value="lien">🔗 Lien Web / Document Drive / PDF</option>
-              </select>
-            </div>
+function openFormActivite(chapitreId) {
+  document.getElementById('edit-act-id').value = '';
+  document.getElementById('act-chapitre-id').value = chapitreId;
+  document.getElementById('form-act-title').textContent = 'Ajouter une ressource';
+  document.getElementById('act-title').value = '';
+  document.getElementById('act-url').value = '';
+  document.getElementById('act-desc').value = '';
+  updateUrlPlaceholder();
+  nav('view-form-activite');
+}
 
-            <div class="form-group">
-              <label id="act-url-label">Chemin du fichier HTML (ex: labs/mon-labo.html)</label>
-              <input type="text" id="act-url" placeholder="labs/masse-volumique.html" required>
-            </div>
+function editActivite(id) {
+  const act = activitesData.find(a => a.id === id);
+  if (!act) return;
+  document.getElementById('edit-act-id').value = act.id;
+  document.getElementById('act-chapitre-id').value = act.chapitre_id;
+  document.getElementById('form-act-title').textContent = 'Modifier la ressource';
+  document.getElementById('act-title').value = act.titre;
+  document.getElementById('act-rubrique').value = act.rubrique;
+  document.getElementById('act-type').value = act.type;
+  document.getElementById('act-url').value = act.url;
+  document.getElementById('act-desc').value = act.description || '';
+  updateUrlPlaceholder();
+  nav('view-form-activite');
+}
 
-            <div class="form-group">
-              <label>Consignes / Description (optionnel)</label>
-              <input type="text" id="act-desc" placeholder="ex: Réalisez les 3 mesures et validez votre score.">
-            </div>
+async function saveActivite(event) {
+  event.preventDefault();
+  const id = document.getElementById('edit-act-id').value;
+  const payload = {
+    chapitre_id: document.getElementById('act-chapitre-id').value,
+    titre: document.getElementById('act-title').value.trim(),
+    rubrique: document.getElementById('act-rubrique').value,
+    type: document.getElementById('act-type').value,
+    url: document.getElementById('act-url').value.trim(),
+    description: document.getElementById('act-desc').value.trim()
+  };
+  if (id) {
+    await supabaseClient.from('activites').update(payload).eq('id', id);
+  } else {
+    await supabaseClient.from('activites').insert(payload);
+  }
+  nav('view-activites');
+  await loadAllData();
+}
 
-            <div style="display:flex; gap:10px; margin-top:20px;">
-              <button type="button" class="btn-round btn-back" style="flex:1; justify-content:center;" onclick="nav('view-activites')">Annuler</button>
-              <button type="submit" class="btn-round btn-add" style="flex:1; justify-content:center;">Enregistrer</button>
-            </div>
-          </form>
-        </div>
-      </div>
+async function deleteActivite(id) {
+  if (!confirm("Supprimer cette ressource ?")) return;
+  await supabaseClient.from('activites').delete().eq('id', id);
+  await loadAllData();
+}
 
-    </div>
-  </div>
+// --- SUIVI ÉLÈVES (PROF) ---
+async function openSuiviView() {
+  document.querySelectorAll('.nav-year-tab').forEach(t => t.classList.remove('active'));
+  document.getElementById('tab-suivi').classList.add('active');
+  nav('view-suivi');
 
-  <!-- MODALE LECTEUR DE LABORATOIRE PLEIN ÉCRAN -->
-  <div id="lab-modal" class="lab-modal-backdrop" style="display:none;">
-    <div class="lab-modal-window">
-      <div class="lab-modal-header">
-        <div style="display:flex; align-items:center; gap:12px;">
-          <strong id="lab-modal-title">Laboratoire virtuel</strong>
-          <span id="lab-save-indicator" class="save-badge">Progression synchronisée</span>
-        </div>
-        <div style="display:flex; gap:10px;">
-          <button class="btn-round btn-add btn-sm" onclick="markCurrentLabDone()">✓ Marquer comme terminé</button>
-          <button class="btn-round btn-danger btn-sm" onclick="closeLabModal()">Fermer ✕</button>
-        </div>
-      </div>
-      <iframe id="lab-modal-frame" class="lab-modal-iframe"></iframe>
-    </div>
-  </div>
+  const [profilesRes, progRes] = await Promise.all([
+    supabaseClient.from('profiles').select('*').eq('role', 'eleve'),
+    supabaseClient.from('progression').select('*')
+  ]);
 
-  <script src="app.js"></script>
-</body>
-</html>
+  const eleves = profilesRes.data || [];
+  const progs = progRes.data || [];
+  suiviRowsData = [];
+
+  progs.forEach(p => {
+    const eleve = eleves.find(e => e.id === p.user_id);
+    const act = activitesData.find(a => a.id === p.activite_id);
+    if (eleve && act) {
+      suiviRowsData.push({
+        nom: eleve.full_name || '',
+        classe: eleve.classe || '',
+        email: eleve.email || '',
+        activite: act.titre,
+        statut: p.statut === 'termine' ? 'Terminé' : 'En cours',
+        score: p.score != null ? `${p.score}%` : '-',
+        essais: p.essais || 1,
+        date: p.updated_at ? new Date(p.updated_at).toLocaleDateString('fr-BE') : '-'
+      });
+    }
+  });
+
+  renderSuiviTable();
+}
+
+function renderSuiviTable() {
+  const filterClasse = document.getElementById('filter-classe').value;
+  const rows = filterClasse === 'ALL' ? suiviRowsData : suiviRowsData.filter(r => r.classe === filterClasse);
+  const tbody = document.getElementById('suivi-table-body');
+
+  if (rows.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; color:#64748B;">Aucune activité enregistrée pour cette sélection.</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = rows.map(r => `
+    <tr>
+      <td>${r.nom}</td>
+      <td>${r.classe}</td>
+      <td>${r.email}</td>
+      <td>${r.activite}</td>
+      <td>${r.statut}</td>
+      <td>${r.score}</td>
+      <td>${r.essais}</td>
+      <td>${r.date}</td>
+    </tr>
+  `).join('');
+}
+
+function exportSuiviCSV() {
+  const headers = ['Élève', 'Classe', 'E-mail', 'Activité', 'Statut', 'Score', 'Essais', 'Dernière activité'];
+  const lines = [headers.join(';')];
+  suiviRowsData.forEach(r => {
+    lines.push([r.nom, r.classe, r.email, r.activite, r.statut, r.score, r.essais, r.date].join(';'));
+  });
+  const blob = new Blob(["\uFEFF" + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = `suivi_sciences_${new Date().toISOString().slice(0, 10)}.csv`;
+  link.click();
+}
+
+document.addEventListener('DOMContentLoaded', initApp);
