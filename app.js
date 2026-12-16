@@ -13,7 +13,6 @@ let progressionData = [];
 let suiviRowsData = [];
 let currentLabActiviteId = null;
 
-// --- AUTHENTIFICATION ---
 function switchAuthTab(mode) {
   authMode = mode;
   document.getElementById('tab-login').classList.toggle('active', mode === 'login');
@@ -76,7 +75,6 @@ async function logoutUser() {
   location.reload();
 }
 
-// --- INITIALISATION ---
 async function initApp() {
   const { data: { session } } = await supabaseClient.auth.getSession();
   if (!session) {
@@ -125,7 +123,6 @@ async function loadAllData() {
   renderChapitres();
 }
 
-// --- NAVIGATION ---
 function nav(viewId) {
   document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
   document.getElementById(viewId).classList.add('active');
@@ -148,7 +145,6 @@ function toggleAllAccordions() {
   });
 }
 
-// --- AFFICHAGE CHAPITRES & ACTIVITÉS ---
 function renderChapitres() {
   const container = document.getElementById('main-content-container');
   const query = (document.getElementById('search-input')?.value || '').toLowerCase().trim();
@@ -234,7 +230,6 @@ function toggleAccordion(chapId) {
   if (el) el.style.display = el.style.display === 'none' ? 'block' : 'none';
 }
 
-// --- OUVERTURE RESSOURCES & LABOS ---
 async function openActivite(actId) {
   const act = activitesData.find(a => a.id === actId);
   if (!act) return;
@@ -283,7 +278,6 @@ async function recordProgression(activiteId, statut, score) {
   }
 }
 
-// --- GESTION CHAPITRES (PROF) ---
 function updateDomainColor() {
   const domain = document.getElementById('mat-domain').value;
   const colors = { BIOLOGIE: '#528985', PHYSIQUE: '#3B82F6', CHIMIE: '#8B5CF6' };
@@ -336,7 +330,6 @@ async function deleteChapitre(id) {
   await loadAllData();
 }
 
-// --- GESTION ACTIVITÉS (PROF) ---
 function updateUrlPlaceholder() {
   const type = document.getElementById('act-type').value;
   const label = document.getElementById('act-url-label');
@@ -405,7 +398,6 @@ async function deleteActivite(id) {
   await loadAllData();
 }
 
-// --- SUIVI ÉLÈVES (PROF) ---
 async function openSuiviView() {
   document.querySelectorAll('.nav-year-tab').forEach(t => t.classList.remove('active'));
   document.getElementById('tab-suivi').classList.add('active');
@@ -470,7 +462,7 @@ function exportSuiviCSV() {
   suiviRowsData.forEach(r => {
     lines.push([r.nom, r.classe, r.email, r.activite, r.statut, r.score, r.essais, r.date].join(';'));
   });
-  const blob = new Blob(["﻿" + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+  const blob = new Blob(["\uFEFF" + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
   const link = document.createElement('a');
   link.href = URL.createObjectURL(blob);
   link.download = `suivi_sciences_${new Date().toISOString().slice(0, 10)}.csv`;
